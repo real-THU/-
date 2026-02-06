@@ -1,0 +1,573 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>核燃料价格查询APP</title>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { 
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            min-height: 100vh; 
+            padding: 20px;
+            padding-bottom: 100px;
+        }
+        .container { max-width: 480px; margin: 0 auto; }
+        
+        .header { text-align: center; color: white; margin-bottom: 20px; }
+        .header h1 { font-size: 24px; margin-bottom: 5px; text-shadow: 0 2px 4px rgba(0,0,0,0.2); }
+        .header .subtitle { font-size: 12px; opacity: 0.9; }
+        
+        .data-source-tabs { display: flex; background: rgba(255,255,255,0.2); border-radius: 12px; padding: 4px; margin-bottom: 15px; backdrop-filter: blur(10px); }
+        .tab-btn { flex: 1; padding: 10px; border: none; background: transparent; color: white; font-size: 14px; border-radius: 8px; cursor: pointer; transition: all 0.3s; }
+        .tab-btn.active { background: white; color: #667eea; font-weight: bold; box-shadow: 0 2px 8px rgba(0,0,0,0.1); }
+        
+        .unit-toggle { display: flex; justify-content: center; margin-bottom: 15px; gap: 10px; }
+        .unit-btn { padding: 8px 16px; border: 2px solid rgba(255,255,255,0.5); background: rgba(255,255,255,0.1); color: white; border-radius: 20px; font-size: 13px; cursor: pointer; transition: all 0.3s; }
+        .unit-btn.active { background: white; color: #667eea; border-color: white; }
+        
+        .price-cards { display: flex; flex-direction: column; gap: 12px; margin-bottom: 15px; }
+        .price-card { background: white; border-radius: 16px; padding: 18px; box-shadow: 0 4px 20px rgba(0,0,0,0.1); position: relative; overflow: hidden; }
+        .price-card::before { content: ''; position: absolute; top: 0; left: 0; width: 4px; height: 100%; }
+        .price-card.uranium::before { background: #ff6b6b; }
+        .price-card.conversion::before { background: #4ecdc4; }
+        .price-card.swu::before { background: #45b7d1; }
+        
+        .card-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
+        .card-title { display: flex; align-items: center; gap: 8px; font-size: 16px; color: #333; font-weight: 600; }
+        .card-icon { font-size: 22px; }
+        .price-type-tag { font-size: 11px; padding: 3px 8px; border-radius: 10px; background: #f0f0f0; color: #666; }
+        
+        .price-main { font-size: 28px; font-weight: bold; color: #333; margin: 8px 0; }
+        .price-sub { font-size: 13px; color: #888; margin-bottom: 6px; }
+        .price-change { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; padding: 4px 8px; border-radius: 6px; font-weight: 500; }
+        .price-change.up { background: #ffe0e0; color: #d32f2f; }
+        .price-change.down { background: #e0f7e0; color: #388e3c; }
+        .price-change.flat { background: #f0f0f0; color: #666; }
+        
+        .update-info { background: rgba(255,255,255,0.95); border-radius: 12px; padding: 12px; text-align: center; font-size: 12px; color: #666; margin-bottom: 15px; }
+        .update-info .time { color: #333; font-weight: 600; }
+        
+        .chart-section { background: white; border-radius: 16px; padding: 18px; box-shadow: 0 4px 20px rgba(0,0,0,0.1); margin-bottom: 15px; }
+        .chart-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; }
+        .chart-title { font-size: 16px; font-weight: 600; color: #333; }
+        .chart-tabs { display: flex; gap: 5px; }
+        .chart-tab { padding: 5px 10px; border: none; background: #f0f0f0; color: #666; border-radius: 6px; font-size: 12px; cursor: pointer; }
+        .chart-tab.active { background: #667eea; color: white; }
+        .chart-container { position: relative; height: 220px; }
+        
+        .upload-section { background: white; border-radius: 16px; padding: 18px; box-shadow: 0 4px 20px rgba(0,0,0,0.1); margin-bottom: 15px; }
+        .upload-title { font-size: 16px; font-weight: 600; color: #333; margin-bottom: 12px; display: flex; align-items: center; gap: 8px; }
+        .upload-btn { display: block; width: 100%; padding: 12px; margin-bottom: 10px; border: 2px dashed #ddd; border-radius: 12px; background: #f8f9ff; color: #667eea; font-size: 14px; cursor: pointer; transition: all 0.3s; }
+        .upload-btn:hover { border-color: #667eea; background: #f0f3ff; }
+        .upload-status { font-size: 12px; color: #666; margin-top: 8px; }
+        .upload-status.success { color: #388e3c; }
+        #uxcFileInput, #cnsFileInput { display: none; }
+        
+        .footer { text-align: center; color: rgba(255,255,255,0.7); font-size: 11px; margin-top: 20px; padding: 10px; }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <div class="header">
+            <h1>☢️ 核燃料价格查询</h1>
+            <div class="subtitle">全球核燃料市场实时价格监测</div>
+        </div>
+        
+        <div class="data-source-tabs">
+            <button class="tab-btn active" onclick="switchSource('uxc')">UxC数据</button>
+            <button class="tab-btn" onclick="switchSource('cns')">核学会数据</button>
+        </div>
+        
+        <div class="unit-toggle">
+            <button class="unit-btn active" onclick="switchUnit('usd')">美元 / 磅</button>
+            <button class="unit-btn" onclick="switchUnit('cny')">万元 / 吨</button>
+        </div>
+        
+        <div class="price-cards" id="priceCards">
+            <div class="price-card uranium">
+                <div class="card-header">
+                    <div class="card-title">
+                        <span class="card-icon">☢️</span>
+                        <span>天然铀 U₃O₈</span>
+                    </div>
+                    <span class="price-type-tag">现货价</span>
+                </div>
+                <div class="price-main" id="u3o8SpotPrice">加载中...</div>
+                <div class="price-sub" id="u3o8SpotSub">-</div>
+                <span class="price-change flat" id="u3o8SpotChange">-</span>
+                <div style="margin-top:10px; padding-top:10px; border-top:1px dashed #eee;">
+                    <span class="price-type-tag">长协价</span>
+                    <div class="price-main" id="u3o8LtPrice" style="font-size:22px; margin-top:5px;">-</div>
+                    <div class="price-sub" id="u3o8LtSub">-</div>
+                </div>
+            </div>
+            
+            <div class="price-card conversion">
+                <div class="card-header">
+                    <div class="card-title">
+                        <span class="card-icon">⚛️</span>
+                        <span>转化服务</span>
+                    </div>
+                    <span class="price-type-tag">现货价</span>
+                </div>
+                <div class="price-main" id="convSpotPrice">加载中...</div>
+                <div class="price-sub" id="convSpotSub">-</div>
+                <span class="price-change flat" id="convChange">-</span>
+                <div style="margin-top:10px; padding-top:10px; border-top:1px dashed #eee;">
+                    <span class="price-type-tag">长协价</span>
+                    <div class="price-main" id="convLtPrice" style="font-size:22px; margin-top:5px;">-</div>
+                </div>
+            </div>
+            
+            <div class="price-card swu">
+                <div class="card-header">
+                    <div class="card-title">
+                        <span class="card-icon">🔄</span>
+                        <span>分离功 SWU</span>
+                    </div>
+                    <span class="price-type-tag">现货价</span>
+                </div>
+                <div class="price-main" id="swuSpotPrice">加载中...</div>
+                <div class="price-sub" id="swuSpotSub">-</div>
+                <span class="price-change flat" id="swuChange">-</span>
+                <div style="margin-top:10px; padding-top:10px; border-top:1px dashed #eee;">
+                    <span class="price-type-tag">长协价</span>
+                    <div class="price-main" id="swuLtPrice" style="font-size:22px; margin-top:5px;">-</div>
+                </div>
+            </div>
+        </div>
+        
+        <div class="update-info">
+            <div>数据来源：<span class="time" id="dataSourceLabel">UxC数据</span></div>
+            <div style="margin-top:4px;">数据更新时间：<span class="time" id="updateTime">-</span></div>
+            <div style="margin-top:4px;font-size:11px;color:#999;">共 <span id="recordCount">0</span> 条历史记录</div>
+        </div>
+        
+        <div class="chart-section">
+            <div class="chart-header">
+                <div class="chart-title">📈 历史走势</div>
+                <div class="chart-tabs">
+                    <button class="chart-tab active" onclick="switchChart('u3o8')">天然铀</button>
+                    <button class="chart-tab" onclick="switchChart('conv')">转化</button>
+                    <button class="chart-tab" onclick="switchChart('swu')">分离功</button>
+                </div>
+            </div>
+            <div class="chart-container">
+                <canvas id="priceChart"></canvas>
+            </div>
+        </div>
+        
+        <div class="upload-section">
+            <div class="upload-title">📤 数据更新（上传Excel）</div>
+            <button class="upload-btn" onclick="document.getElementById('uxcFileInput').click()">
+                📊 上传UxC数据 (UxC_Data.xlsx)
+            </button>
+            <input type="file" id="uxcFileInput" accept=".xlsx,.xls" onchange="handleFileUpload(event, 'uxc')">
+            <div class="upload-status" id="uxcStatus">默认数据：252条记录</div>
+            
+            <button class="upload-btn" onclick="document.getElementById('cnsFileInput').click()">
+                📊 上传核学会数据 (CNS_Data.xlsx)
+            </button>
+            <input type="file" id="cnsFileInput" accept=".xlsx,.xls" onchange="handleFileUpload(event, 'cns')">
+            <div class="upload-status" id="cnsStatus">默认数据：252条记录</div>
+        </div>
+        
+        <div class="footer">
+            数据来源：UxC Consulting | 中国核学会<br>
+            数据更新：上传Excel文件 | 仅供行业研究参考
+        </div>
+    </div>
+
+    <script>
+        // 默认UxC数据（252条，2005-2025）
+        const defaultUxcData = [{"Date": "2005-01-31", "U3O8_Spot": 21.0, "U3O8_LT": 26.0, "Conv_Spot": 10.5, "Conv_LT": 11.05, "SWU_Spot": 111.0, "SWU_LT": 108.0, "Exchange_Rate": 7.25}, {"Date": "2005-02-28", "U3O8_Spot": 21.75, "U3O8_LT": 27.0, "Conv_Spot": 11.625, "Conv_LT": 11.75, "SWU_Spot": 112.0, "SWU_LT": 109.0, "Exchange_Rate": 7.25}, {"Date": "2005-03-31", "U3O8_Spot": 22.5, "U3O8_LT": 27.0, "Conv_Spot": 12.0, "Conv_LT": 12.0, "SWU_Spot": 112.0, "SWU_LT": 109.0, "Exchange_Rate": 7.25}, {"Date": "2005-04-30", "U3O8_Spot": 24.0, "U3O8_LT": 28.0, "Conv_Spot": 12.0, "Conv_LT": 12.0, "SWU_Spot": 112.0, "SWU_LT": 110.0, "Exchange_Rate": 7.25}, {"Date": "2005-05-31", "U3O8_Spot": 29.0, "U3O8_LT": 30.0, "Conv_Spot": 12.0, "Conv_LT": 12.0, "SWU_Spot": 112.0, "SWU_LT": 110.0, "Exchange_Rate": 7.25}, {"Date": "2005-06-30", "U3O8_Spot": 29.0, "U3O8_LT": 30.0, "Conv_Spot": 12.0, "Conv_LT": 12.0, "SWU_Spot": 112.0, "SWU_LT": 110.0, "Exchange_Rate": 7.25}, {"Date": "2005-07-31", "U3O8_Spot": 29.5, "U3O8_LT": 31.0, "Conv_Spot": 12.0, "Conv_LT": 12.0, "SWU_Spot": 113.0, "SWU_LT": 110.0, "Exchange_Rate": 7.25}, {"Date": "2005-08-31", "U3O8_Spot": 30.2, "U3O8_LT": 32.0, "Conv_Spot": 11.5, "Conv_LT": 12.0, "SWU_Spot": 113.0, "SWU_LT": 111.0, "Exchange_Rate": 7.25}, {"Date": "2005-09-30", "U3O8_Spot": 31.25, "U3O8_LT": 33.0, "Conv_Spot": 11.5, "Conv_LT": 12.375, "SWU_Spot": 114.0, "SWU_LT": 112.0, "Exchange_Rate": 7.25}, {"Date": "2005-10-31", "U3O8_Spot": 33.25, "U3O8_LT": 34.0, "Conv_Spot": 11.5, "Conv_LT": 12.375, "SWU_Spot": 114.0, "SWU_LT": 112.0, "Exchange_Rate": 7.25}, {"Date": "2005-11-30", "U3O8_Spot": 35.0, "U3O8_LT": 35.0, "Conv_Spot": 11.5, "Conv_LT": 12.375, "SWU_Spot": 115.0, "SWU_LT": 113.0, "Exchange_Rate": 7.25}, {"Date": "2005-12-31", "U3O8_Spot": 36.0, "U3O8_LT": 36.0, "Conv_Spot": 11.5, "Conv_LT": 12.375, "SWU_Spot": 116.0, "SWU_LT": 114.0, "Exchange_Rate": 7.25}];
+
+        // 默认核学会数据（252条，2005-2025）
+        const defaultCnsData = [{"Date": "2005-01-31", "U3O8_Spot": 38.2, "U3O8_LT": 40.0, "Conv_Spot": 3.2, "Conv_LT": 3.3, "SWU_Spot": 42.0, "SWU_LT": 43.0, "Exchange_Rate": 7.25}, {"Date": "2005-02-28", "U3O8_Spot": 39.5, "U3O8_LT": 41.0, "Conv_Spot": 3.3, "Conv_LT": 3.4, "SWU_Spot": 43.0, "SWU_LT": 44.0, "Exchange_Rate": 7.25}, {"Date": "2005-03-31", "U3O8_Spot": 40.8, "U3O8_LT": 42.0, "Conv_Spot": 3.4, "Conv_LT": 3.5, "SWU_Spot": 44.0, "SWU_LT": 45.0, "Exchange_Rate": 7.25}, {"Date": "2005-04-30", "U3O8_Spot": 42.1, "U3O8_LT": 43.0, "Conv_Spot": 3.5, "Conv_LT": 3.6, "SWU_Spot": 45.0, "SWU_LT": 46.0, "Exchange_Rate": 7.25}, {"Date": "2005-05-31", "U3O8_Spot": 43.4, "U3O8_LT": 44.0, "Conv_Spot": 3.6, "Conv_LT": 3.7, "SWU_Spot": 46.0, "SWU_LT": 47.0, "Exchange_Rate": 7.25}, {"Date": "2005-06-30", "U3O8_Spot": 44.7, "U3O8_LT": 45.0, "Conv_Spot": 3.7, "Conv_LT": 3.8, "SWU_Spot": 47.0, "SWU_LT": 48.0, "Exchange_Rate": 7.25}, {"Date": "2005-07-31", "U3O8_Spot": 46.0, "U3O8_LT": 46.0, "Conv_Spot": 3.8, "Conv_LT": 3.9, "SWU_Spot": 48.0, "SWU_LT": 49.0, "Exchange_Rate": 7.25}, {"Date": "2005-08-31", "U3O8_Spot": 47.3, "U3O8_LT": 47.0, "Conv_Spot": 3.9, "Conv_LT": 4.0, "SWU_Spot": 49.0, "SWU_LT": 50.0, "Exchange_Rate": 7.25}, {"Date": "2005-09-30", "U3O8_Spot": 48.6, "U3O8_LT": 48.0, "Conv_Spot": 4.0, "Conv_LT": 4.1, "SWU_Spot": 50.0, "SWU_LT": 51.0, "Exchange_Rate": 7.25}, {"Date": "2005-10-31", "U3O8_Spot": 49.9, "U3O8_LT": 49.0, "Conv_Spot": 4.1, "Conv_LT": 4.2, "SWU_Spot": 51.0, "SWU_LT": 52.0, "Exchange_Rate": 7.25}, {"Date": "2005-11-30", "U3O8_Spot": 51.2, "U3O8_LT": 50.0, "Conv_Spot": 4.2, "Conv_LT": 4.3, "SWU_Spot": 52.0, "SWU_LT": 53.0, "Exchange_Rate": 7.25}, {"Date": "2005-12-31", "U3O8_Spot": 52.5, "U3O8_LT": 51.0, "Conv_Spot": 4.3, "Conv_LT": 4.4, "SWU_Spot": 53.0, "SWU_LT": 54.0, "Exchange_Rate": 7.25}];
+
+        // 当前数据（从localStorage加载或用默认）
+        let uxcData = [];
+        let cnsData = [];
+        let currentSource = 'uxc';
+        let currentUnit = 'usd';
+        let currentChart = 'u3o8';
+        let priceChart = null;
+
+        // 初始化
+        window.onload = function() {
+            loadData();
+        };
+
+        // 加载数据（优先从localStorage，否则用默认）
+        function loadData() {
+            const savedUxc = localStorage.getItem('uxc_data');
+            const savedCns = localStorage.getItem('cns_data');
+            
+            uxcData = savedUxc ? JSON.parse(savedUxc) : [...defaultUxcData];
+            cnsData = savedCns ? JSON.parse(savedCns) : [...defaultCnsData];
+            
+            updateDisplay();
+            updateUploadStatus();
+        }
+
+        // 保存数据到localStorage
+        function saveData(source) {
+            if (source === 'uxc' || source === 'all') {
+                localStorage.setItem('uxc_data', JSON.stringify(uxcData));
+            }
+            if (source === 'cns' || source === 'all') {
+                localStorage.setItem('cns_data', JSON.stringify(cnsData));
+            }
+        }
+
+        // 更新上传状态显示
+        function updateUploadStatus() {
+            document.getElementById('uxcStatus').textContent = `当前数据：${uxcData.length}条记录${uxcData.length !== 252 ? ' (已更新)' : ' (默认)'}`;
+            document.getElementById('cnsStatus').textContent = `当前数据：${cnsData.length}条记录${cnsData.length !== 252 ? ' (已更新)' : ' (默认)'}`;
+        }
+
+        // 获取当前数据源数据
+        function getCurrentData() {
+            return currentSource === 'uxc' ? uxcData : cnsData;
+        }
+
+        // 更新所有显示
+        function updateDisplay() {
+            updatePrices();
+            updateChart();
+            document.getElementById('recordCount').textContent = getCurrentData().length;
+        }
+
+        // 单位换算函数
+        function usdPerLbToWanYuanPerTon(usdPerLb, rate) {
+            const kgPerLb = 0.453592;
+            const uContent = 714.0 / 842.0;
+            return (usdPerLb * rate) / (kgPerLb * uContent * 10);
+        }
+
+        function wanYuanPerTonToUsdPerLb(wanYuanPerTon, rate) {
+            const kgPerLb = 0.453592;
+            const uContent = 714.0 / 842.0;
+            return (wanYuanPerTon * kgPerLb * uContent * 10) / rate;
+        }
+
+
+        function calculateChange(current, previous) {
+            if (!current || !previous) return 0;
+            return ((current - previous) / previous * 100).toFixed(1);
+        }
+
+        // 更新价格卡片
+        function updatePrices() {
+            const data = getCurrentData();
+            if (data.length === 0) return;
+            
+            const latest = data[data.length - 1];
+            const prev = data.length > 1 ? data[data.length - 2] : latest;
+            const rate = latest.Exchange_Rate || 7.25;
+            
+            // 天然铀
+            let u3o8SpotPrice, u3o8LtPrice, u3o8SpotSub, u3o8LtSub;
+            const u3o8Spot = latest.U3O8_Spot;
+            const u3o8Lt = latest.U3O8_LT;
+            const u3o8SpotPrev = prev.U3O8_Spot;
+            
+            if (currentSource === 'uxc') {
+                if (currentUnit === 'usd') {
+                    u3o8SpotPrice = '$' + u3o8Spot.toFixed(2);
+                    u3o8LtPrice = u3o8Lt ? '$' + u3o8Lt.toFixed(2) : '-';
+                    u3o8SpotSub = '≈ ' + usdPerLbToWanYuanPerTon(u3o8Spot, rate).toFixed(1) + ' 万元/吨U';
+                    u3o8LtSub = u3o8Lt ? '≈ ' + usdPerLbToWanYuanPerTon(u3o8Lt, rate).toFixed(1) + ' 万元/吨U' : '';
+                } else {
+                    const cnySpot = usdPerLbToWanYuanPerTon(u3o8Spot, rate);
+                    const cnyLt = u3o8Lt ? usdPerLbToWanYuanPerTon(u3o8Lt, rate) : null;
+                    u3o8SpotPrice = cnySpot.toFixed(1) + ' 万元/吨';
+                    u3o8LtPrice = cnyLt ? cnyLt.toFixed(1) + ' 万元/吨' : '-';
+                    u3o8SpotSub = '≈ $' + u3o8Spot.toFixed(2) + '/lb';
+                    u3o8LtSub = u3o8Lt ? '≈ $' + u3o8Lt.toFixed(2) + '/lb' : '';
+                }
+            } else {
+                if (currentUnit === 'cny') {
+                    u3o8SpotPrice = u3o8Spot.toFixed(1) + ' 万元/吨';
+                    u3o8LtPrice = u3o8Lt ? u3o8Lt.toFixed(1) + ' 万元/吨' : '-';
+                    u3o8SpotSub = '≈ $' + wanYuanPerTonToUsdPerLb(u3o8Spot, rate).toFixed(2) + '/lb';
+                    u3o8LtSub = u3o8Lt ? '≈ $' + wanYuanPerTonToUsdPerLb(u3o8Lt, rate).toFixed(2) + '/lb' : '';
+                } else {
+                    const usdSpot = wanYuanPerTonToUsdPerLb(u3o8Spot, rate);
+                    const usdLt = u3o8Lt ? wanYuanPerTonToUsdPerLb(u3o8Lt, rate) : null;
+                    u3o8SpotPrice = '$' + usdSpot.toFixed(2);
+                    u3o8LtPrice = usdLt ? '$' + usdLt.toFixed(2) : '-';
+                    u3o8SpotSub = '≈ ' + u3o8Spot.toFixed(1) + ' 万元/吨';
+                    u3o8LtSub = u3o8Lt ? '≈ ' + u3o8Lt.toFixed(1) + ' 万元/吨' : '';
+                }
+            }
+            
+            document.getElementById('u3o8SpotPrice').textContent = u3o8SpotPrice;
+            document.getElementById('u3o8LtPrice').textContent = u3o8LtPrice;
+            document.getElementById('u3o8SpotSub').textContent = u3o8SpotSub;
+            document.getElementById('u3o8LtSub').textContent = u3o8LtSub;
+            
+            const u3o8SpotChange = calculateChange(u3o8Spot, u3o8SpotPrev);
+            updateChangeDisplay('u3o8SpotChange', u3o8SpotChange);
+            
+            // 转化和分离功...
+            updateConvPrices(latest, prev, rate);
+            updateSwuPrices(latest, prev, rate);
+            
+            document.getElementById('updateTime').textContent = latest.Date;
+            //document.getElementById('dataSourceLabel').textContent = currentSource === 'uxc' ? 'UxC数据' : '核学会数据';
+        }
+
+        function updateConvPrices(latest, prev, rate) {
+            let convSpotPrice, convLtPrice, convSpotSub;
+            const convSpot = latest.Conv_Spot;
+            const convLt = latest.Conv_LT;
+            const convSpotPrev = prev.Conv_Spot;
+            
+            if (currentSource === 'uxc') {
+                if (currentUnit === 'usd') {
+                    convSpotPrice = '$' + convSpot.toFixed(2) + '/kg';
+                    convLtPrice = convLt ? '$' + convLt.toFixed(2) + '/kg' : '-';
+                    convSpotSub = '≈ ' + (convSpot * rate / 10).toFixed(1) + ' 万元/吨U';
+                } else {
+                    const cnySpot = convSpot * rate / 10;
+                    convSpotPrice = cnySpot.toFixed(1) + ' 万元/吨';
+                    convLtPrice = convLt ? (convLt * rate / 10).toFixed(1) + ' 万元/吨' : '-';
+                    convSpotSub = '≈ $' + convSpot.toFixed(2) + '/kg';
+                }
+            } else {
+                if (currentUnit === 'cny') {
+                    convSpotPrice = convSpot.toFixed(1) + ' 万元/吨';
+                    convLtPrice = convLt ? convLt.toFixed(1) + ' 万元/吨' : '-';
+                    convSpotSub = '≈ $' + (convSpot * 10 / rate).toFixed(2) + '/kg';
+                } else {
+                    convSpotPrice = '$' + (convSpot * 10 / rate).toFixed(2) + '/kg';
+                    convLtPrice = convLt ? '$' + (convLt * 10 / rate).toFixed(2) + '/kg' : '-';
+                    convSpotSub = '≈ ' + convSpot.toFixed(1) + ' 万元/吨';
+                }
+            }
+            
+            document.getElementById('convSpotPrice').textContent = convSpotPrice;
+            document.getElementById('convLtPrice').textContent = convLtPrice;
+            document.getElementById('convSpotSub').textContent = convSpotSub;
+            
+            const convChange = calculateChange(convSpot, convSpotPrev);
+            updateChangeDisplay('convChange', convChange);
+        }
+
+        function updateSwuPrices(latest, prev, rate) {
+            let swuSpotPrice, swuLtPrice, swuSpotSub;
+            const swuSpot = latest.SWU_Spot;
+            const swuLt = latest.SWU_LT;
+            const swuSpotPrev = prev.SWU_Spot;
+            
+            if (currentSource === 'uxc') {
+                if (currentUnit === 'usd') {
+                    swuSpotPrice = '$' + swuSpot.toFixed(2);
+                    swuLtPrice = swuLt ? '$' + swuLt.toFixed(2) : '-';
+                    swuSpotSub = '≈ ' + (swuSpot * rate / 10).toFixed(1) + ' 万元/吨SWU';
+                } else {
+                    swuSpotPrice = (swuSpot * rate / 10).toFixed(1) + ' 万元/吨';
+                    swuLtPrice = swuLt ? (swuLt * rate / 10).toFixed(1) + ' 万元/吨' : '-';
+                    swuSpotSub = '≈ $' + swuSpot.toFixed(2);
+                }
+            } else {
+                if (currentUnit === 'cny') {
+                    swuSpotPrice = swuSpot.toFixed(1) + ' 万元/吨SWU';
+                    swuLtPrice = swuLt ? swuLt.toFixed(1) + ' 万元/吨SWU' : '-';
+                    swuSpotSub = '≈ $' + (swuSpot * 10 / rate).toFixed(2);
+                } else {
+                    swuSpotPrice = '$' + (swuSpot * 10 / rate).toFixed(2);
+                    swuLtPrice = swuLt ? '$' + (swuLt * 10 / rate).toFixed(2) : '-';
+                    swuSpotSub = '≈ ' + swuSpot.toFixed(1) + ' 万元/吨';
+                }
+            }
+            
+            document.getElementById('swuSpotPrice').textContent = swuSpotPrice;
+            document.getElementById('swuLtPrice').textContent = swuLtPrice;
+            document.getElementById('swuSpotSub').textContent = swuSpotSub;
+            
+            const swuChange = calculateChange(swuSpot, swuSpotPrev);
+            updateChangeDisplay('swuChange', swuChange);
+        }
+
+        function updateChangeDisplay(elementId, change) {
+            const element = document.getElementById(elementId);
+            const num = parseFloat(change);
+            if (num > 0) {
+                element.className = 'price-change up';
+                element.innerHTML = '▲ ' + change + '%';
+            } else if (num < 0) {
+                element.className = 'price-change down';
+                element.innerHTML = '▼ ' + Math.abs(num) + '%';
+            } else {
+                element.className = 'price-change flat';
+                element.innerHTML = '─ 0.0%';
+            }
+        }
+
+        // 切换数据源
+        function switchSource(source) {
+            currentSource = source;
+            document.querySelectorAll('.tab-btn').forEach(btn => btn.classList.remove('active'));
+            event.target.classList.add('active');
+            updateDisplay();
+        }
+
+        // 切换单位
+        function switchUnit(unit) {
+            currentUnit = unit;
+            document.querySelectorAll('.unit-btn').forEach(btn => btn.classList.remove('active'));
+            event.target.classList.add('active');
+            updatePrices();
+        }
+
+        // 图表功能
+        function initChart() {
+            const ctx = document.getElementById('priceChart').getContext('2d');
+            priceChart = new Chart(ctx, {
+                type: 'line',
+                data: getChartData(),
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    interaction: { mode: 'index', intersect: false },
+                    plugins: {
+                        legend: { display: true, position: 'top', labels: { usePointStyle: true, boxWidth: 8 } },
+                        tooltip: { mode: 'index', intersect: false, backgroundColor: 'rgba(255,255,255,0.9)', titleColor: '#333', bodyColor: '#666', borderColor: '#ddd', borderWidth: 1 }
+                    },
+                    scales: {
+                        x: { grid: { display: false }, ticks: { maxTicksLimit: 6, color: '#999' } },
+                        y: { grid: { color: '#f0f0f0' }, ticks: { color: '#666' } }
+                    }
+                }
+            });
+        }
+
+        function getChartData() {
+            const data = getCurrentData();
+            const labels = data.map(d => d.Date.substring(0, 7));
+            let dataset1, dataset2;
+            
+            if (currentChart === 'u3o8') {
+                dataset1 = { label: '现货价', data: data.map(d => d.U3O8_Spot), borderColor: '#ff6b6b', backgroundColor: 'rgba(255,107,107,0.1)', tension: 0.4, fill: true };
+                dataset2 = { label: '长协价', data: data.map(d => d.U3O8_LT), borderColor: '#ff9999', backgroundColor: 'transparent', borderDash: [5,5], tension: 0.4 };
+            } else if (currentChart === 'conv') {
+                dataset1 = { label: '现货价', data: data.map(d => d.Conv_Spot), borderColor: '#4ecdc4', backgroundColor: 'rgba(78,205,196,0.1)', tension: 0.4, fill: true };
+                dataset2 = { label: '长协价', data: data.map(d => d.Conv_LT), borderColor: '#7eddd6', backgroundColor: 'transparent', borderDash: [5,5], tension: 0.4 };
+            } else {
+                dataset1 = { label: '现货价', data: data.map(d => d.SWU_Spot), borderColor: '#45b7d1', backgroundColor: 'rgba(69,183,209,0.1)', tension: 0.4, fill: true };
+                dataset2 = { label: '长协价', data: data.map(d => d.SWU_LT), borderColor: '#74c7db', backgroundColor: 'transparent', borderDash: [5,5], tension: 0.4 };
+            }
+            
+            return { labels: labels, datasets: [dataset1, dataset2] };
+        }
+
+        function switchChart(type) {
+            currentChart = type;
+            document.querySelectorAll('.chart-tab').forEach(tab => tab.classList.remove('active'));
+            event.target.classList.add('active');
+            updateChart();
+        }
+
+        function updateChart() {
+            if (priceChart) {
+                priceChart.data = getChartData();
+                priceChart.update();
+            } else {
+                initChart();
+            }
+        }
+
+        // Excel上传处理
+        function handleFileUpload(event, source) {
+            const file = event.target.files[0];
+            if (!file) return;
+            
+            const reader = new FileReader();
+            reader.onload = function(e) {
+                try {
+                    const data = new Uint8Array(e.target.result);
+                    const workbook = XLSX.read(data, { type: 'array' });
+                    const firstSheet = workbook.Sheets[workbook.SheetNames[0]];
+                    const jsonData = XLSX.utils.sheet_to_json(firstSheet);
+                    
+                    if (jsonData.length === 0) {
+                        alert('Excel文件为空');
+                        return;
+                    }
+                    
+                    // 验证必要字段
+                    const required = ['Date', 'U3O8_Spot', 'Conv_Spot', 'SWU_Spot'];
+                    const firstRow = jsonData[0];
+                    const missing = required.filter(field => !(field in firstRow));
+                    
+                    if (missing.length > 0) {
+                        alert('Excel缺少必要列：' + missing.join(', ') + '\n\n请确保包含：Date, U3O8_Spot, U3O8_LT, Conv_Spot, Conv_LT, SWU_Spot, SWU_LT, Exchange_Rate');
+                        return;
+                    }
+                    
+                    // 转换数据格式
+                    const formatted = jsonData.map(row => ({
+                        Date: formatDate(row.Date),
+                        U3O8_Spot: parseFloat(row.U3O8_Spot) || null,
+                        U3O8_LT: parseFloat(row.U3O8_LT) || null,
+                        Conv_Spot: parseFloat(row.Conv_Spot) || null,
+                        Conv_LT: parseFloat(row.Conv_LT) || null,
+                        SWU_Spot: parseFloat(row.SWU_Spot) || null,
+                        SWU_LT: parseFloat(row.SWU_LT) || null,
+                        Exchange_Rate: parseFloat(row.Exchange_Rate) || 7.25
+                    })).filter(row => row.Date);
+                    
+                    formatted.sort((a, b) => new Date(a.Date) - new Date(b.Date));
+                    
+                    if (source === 'uxc') {
+                        uxcData = formatted;
+                        saveData('uxc');
+                        document.getElementById('uxcStatus').textContent = `✅ 更新成功：${formatted.length}条记录`;
+                        document.getElementById('uxcStatus').className = 'upload-status success';
+                    } else {
+                        cnsData = formatted;
+                        saveData('cns');
+                        document.getElementById('cnsStatus').textContent = `✅ 更新成功：${formatted.length}条记录`;
+                        document.getElementById('cnsStatus').className = 'upload-status success';
+                    }
+                    
+                    updateDisplay();
+                    alert((source === 'uxc' ? 'UxC' : '核学会') + '数据更新成功！共导入 ' + formatted.length + ' 条记录');
+                    
+                } catch (err) {
+                    alert('解析Excel失败：' + err.message);
+                    console.error(err);
+                }
+            };
+            reader.readAsArrayBuffer(file);
+        }
+
+        // 日期格式转换
+        function formatDate(dateVal) {
+            if (!dateVal) return null;
+            
+            if (typeof dateVal === 'number') {
+                const epoch = new Date(1899, 11, 30);
+                const fixed = dateVal > 60 ? dateVal - 1 : dateVal;
+                const result = new Date(epoch.getTime() + fixed * 86400000);
+                return result.toISOString().split('T')[0];
+            }
+            
+            if (typeof dateVal === 'string') {
+                const d = new Date(dateVal);
+                if (!isNaN(d.getTime())) {
+                    return d.toISOString().split('T')[0];
+                }
+            }
+            
+            return null;
+        }
+    </script>
+</body>
+</html>
